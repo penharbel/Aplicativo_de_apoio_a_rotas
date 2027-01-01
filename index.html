@@ -10,32 +10,46 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-#mapa{height:60vh;border-radius:8px;margin-bottom:10px}
-#mapa .leaflet-popup-content{color:#13233f;white-space:pre-line;max-height:160px;overflow:auto}
-:root{color-scheme:light;--fundo:#eef2f7;--papel:#fff;--tinta:#13233f;--sub:#52617a;--azul:#00479b;--amarelo:#ffd200;--linha:#d3dbe8}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#0d1626;--papel:#17233a;--tinta:#eef3fb;--sub:#a6b4cc;--azul:#8db9ff;--linha:#2c3b57}}
-body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--fundo);color:var(--tinta)}
-header{background:var(--amarelo);color:#13233f;padding:20px 16px}
-h1{margin:0;font-size:1.7rem}
-main{max-width:600px;margin:auto;padding:16px}
-button,select,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid var(--linha);background:var(--papel);color:var(--tinta);margin-bottom:10px}
-#buscar{background:#00479b;color:#fff;border:0;font-weight:600}
-button:disabled{opacity:.6}
+:root{color-scheme:light;--fundo:#f3f6fb;--papel:#fff;--tinta:#12213d;--sub:#5b6a84;--azul:#0a4fb3;--amarelo:#ffd200;--linha:#e0e6f0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#0c1424;--papel:#162238;--tinta:#eef3fb;--sub:#a3b1ca;--azul:#86b6ff;--linha:#283854}}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--fundo);color:var(--tinta)}
+header{background:var(--amarelo);color:#12213d;padding:28px 20px 44px;border-radius:0 0 28px 28px}
+h1{margin:0 auto;max-width:600px;font-size:1.8rem;letter-spacing:-.02em}
+h1 small{font-size:.8rem;background:#12213d;color:#fff;border-radius:99px;padding:3px 10px;vertical-align:middle}
+main{max-width:600px;margin:-22px auto 0;padding:0 16px 32px}
+button,select,input:not([role]){font:inherit;width:100%;box-sizing:border-box;padding:14px 16px;border-radius:14px;border:1px solid var(--linha);background:var(--papel);color:var(--tinta);margin-bottom:12px;transition:transform .15s,box-shadow .2s,border-color .2s}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+#buscar{background:#0a4fb3;color:#fff;border:0;font-weight:600;box-shadow:0 10px 24px -8px #0a4fb3aa}
+#buscar:disabled{animation:pulsar 1.2s ease-in-out infinite}
 p{color:var(--sub)}
-li{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--linha)}
-li b{color:var(--azul);font-variant-numeric:tabular-nums;white-space:nowrap}
+.chave{display:flex;justify-content:space-between;align-items:center;background:var(--papel);border:1px solid var(--linha);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.chave input{appearance:none;width:50px;height:28px;margin:0;border-radius:99px;background:var(--linha);position:relative;transition:background .25s;flex:none}
+.chave input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0005;transition:transform .25s}
+.chave input:checked{background:#1f9d55}
+.chave input:checked::after{transform:translateX(22px)}
+#mapa{height:60vh;border-radius:20px;margin-bottom:14px;box-shadow:0 14px 30px -14px #12213d66}
+#mapa .leaflet-popup-content{color:#12213d;max-height:180px;overflow:auto}
+#mapa .leaflet-popup-content button{background:#0a4fb3;color:#fff;border:0;padding:10px;display:block}
 ul{list-style:none;padding:0}
+li{display:flex;gap:14px;padding:14px 16px;margin-bottom:10px;background:var(--papel);border-radius:14px;border-left:5px solid var(--amarelo);animation:entrar .35s ease both}
+li b{color:var(--azul);font-variant-numeric:tabular-nums;white-space:nowrap}
+#resultado:not([hidden]){animation:entrar .45s ease}
+@keyframes entrar{from{opacity:0;transform:translateY(12px)}}
+@keyframes pulsar{50%{opacity:.6}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header><h1>CEPs do bairro <small>v8</small></h1></header>
+<header><h1>CEPs do bairro <small>v10</small></h1></header>
 <main>
 <button id="buscar">Usar minha localização</button>
 <p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
 <div id="resultado" hidden>
 <select id="bairro" aria-label="Bairro"></select>
 <input id="filtro" placeholder="Filtrar por rua ou CEP" aria-label="Filtrar">
-<label style="display:flex;justify-content:space-between;align-items:center;padding:8px 0">Abrir Salesforce ao copiar<input type="checkbox" role="switch" id="sf" style="width:28px;height:28px;margin:0"></label>
+<label class="chave">Abrir Salesforce ao copiar<input type="checkbox" role="switch" id="sf"></label>
+<label class="chave">Abrir conexão<input type="checkbox" role="switch" id="cx"></label>
 <p id="aviso" role="status"></p>
 <div id="mapa"></div>
 <ul id="lista"></ul>
@@ -132,10 +146,20 @@ async function copiar(cep){
   }
   $('aviso').textContent=ok?'CEP '+cep+' copiado.':'Não foi possível copiar. Anote: '+cep;
   if(ok&&$('sf').checked) location.href='salesforce1://sObject/Account/home';
+  if(ok&&$('cx').checked){
+    const url='https://app.conexaoclarobrasil.com.br/vendas/viabilidade';
+    const aba=window.open(url,'_blank');
+    if(aba) aba.opener=null; else location.href=url;
+  }
   return ok;
 }
+try{$('cx').checked=localStorage.getItem('cx')==='1'}catch(e){}
+$('cx').onchange=()=>{
+  if($('cx').checked&&$('sf').checked){$('sf').checked=false;$('sf').onchange()}
+  try{localStorage.setItem('cx',$('cx').checked?'1':'0')}catch(e){}
+};
 try{$('sf').checked=localStorage.getItem('sf')==='1'}catch(e){}
-$('sf').onchange=()=>{try{localStorage.setItem('sf',$('sf').checked?'1':'0')}catch(e){}};
+$('sf').onchange=()=>{if($('sf').checked&&$('cx').checked){$('cx').checked=false;$('cx').onchange()}try{localStorage.setItem('sf',$('sf').checked?'1':'0')}catch(e){}};
 function escolher(g){
   $('aviso').textContent=g.length>1?'Esta rua tem mais de um CEP. Confira a numeração e toque em Copiar no certo.':'';
   $('lista').replaceChildren(...g.map(c=>{
