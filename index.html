@@ -28,7 +28,7 @@ ul{list-style:none;padding:0}
 </style>
 </head>
 <body>
-<header><h1>CEPs do bairro <small>v4</small></h1></header>
+<header><h1>CEPs do bairro <small>v5</small></h1></header>
 <main>
 <button id="buscar">Usar minha localização</button>
 <p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
@@ -123,11 +123,17 @@ function mostrar(){
   desenhar();
 }
 async function copiar(cep){
-  try{await navigator.clipboard.writeText(cep);$('aviso').textContent='CEP '+cep+' copiado.'}
-  catch(e){$('aviso').textContent='Não foi possível copiar. Anote: '+cep}
+  let ok=true;
+  try{await navigator.clipboard.writeText(cep)}
+  catch(e){
+    const t=document.createElement('textarea'); t.value=cep; document.body.append(t); t.select();
+    ok=document.execCommand('copy'); t.remove();
+  }
+  $('aviso').textContent=ok?'CEP '+cep+' copiado.':'Não foi possível copiar. Anote: '+cep;
+  return ok;
 }
 function escolher(g){
-  $('aviso').textContent=g.length>1?'Esta rua tem mais de um CEP. Toque no certo para copiar.':'';
+  $('aviso').textContent=g.length>1?'Esta rua tem mais de um CEP. Confira a numeração e toque em Copiar no certo.':'';
   $('lista').replaceChildren(...g.map(c=>{
     const li=document.createElement('li'), n=document.createElement('b'), t=document.createElement('span');
     n.textContent=c.cep; t.textContent=[c.logradouro,c.complemento,c.bairro].filter(Boolean).join(', ');
@@ -146,7 +152,12 @@ function desenhar(){
   for(const c of visiveis){const k=String(c.ponto);if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(c)}
   for(const [k,g] of grupos){
     const texto=document.createElement('div');
-    texto.textContent=g.map(c=>`${c.cep} ${c.logradouro} ${c.complemento||''}`).join('\n');
+    texto.append(g[0].logradouro,...g.map(c=>{
+      const bt=document.createElement('button'), rotulo=`Copiar ${c.cep} ${c.complemento||''}`;
+      bt.textContent=rotulo; bt.style.margin='8px 0 0';
+      bt.onclick=async()=>{bt.textContent=await copiar(c.cep)?`${c.cep} copiado ✓`:`Anote: ${c.cep}`};
+      return bt;
+    }));
     marcas.set(k,L.circleMarker(g[0].ponto,{radius:9,color:'#00479b',fillColor:'#ffd200',fillOpacity:1}).bindPopup(texto).on('click',()=>escolher(g)).addTo(camada));
   }
   L.circleMarker(eu,{radius:7,color:'#fff',fillColor:'#d32f2f',fillOpacity:1}).bindPopup('Você está aqui').addTo(camada);
