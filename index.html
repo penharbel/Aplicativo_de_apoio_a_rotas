@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone-192.png">
+<meta name="theme-color" content="#ffd200">
+<title>CEPs do bairro</title>
+<style>
+:root{color-scheme:light;--fundo:#eef2f7;--papel:#fff;--tinta:#13233f;--sub:#52617a;--azul:#00479b;--amarelo:#ffd200;--linha:#d3dbe8}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#0d1626;--papel:#17233a;--tinta:#eef3fb;--sub:#a6b4cc;--azul:#8db9ff;--linha:#2c3b57}}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--fundo);color:var(--tinta)}
+header{background:var(--amarelo);color:#13233f;padding:20px 16px}
+h1{margin:0;font-size:1.7rem}
+main{max-width:600px;margin:auto;padding:16px}
+button,select,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid var(--linha);background:var(--papel);color:var(--tinta);margin-bottom:10px}
+#buscar{background:#00479b;color:#fff;border:0;font-weight:600}
+button:disabled{opacity:.6}
+p{color:var(--sub)}
+li{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--linha)}
+li b{color:var(--azul);font-variant-numeric:tabular-nums;white-space:nowrap}
+ul{list-style:none;padding:0}
+</style>
+</head>
+<body>
+<header><h1>CEPs do bairro</h1></header>
+<main>
+<button id="buscar">Usar minha localização</button>
+<p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
+<div id="resultado" hidden>
+<select id="bairro" aria-label="Bairro"></select>
+<input id="filtro" placeholder="Filtrar por rua ou CEP" aria-label="Filtrar">
+<button id="copiar">Copiar lista</button>
+<ul id="lista"></ul>
+</div>
+<p>Ruas do OpenStreetMap, CEPs do ViaCEP. A lista cobre ruas num raio de cerca de 1 km e pode não estar completa.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const espera=ms=>new Promise(r=>setTimeout(r,ms));
+let ceps=new Map(), visiveis=[];
+
+async function json(url,op){
+  const host=new URL(url).hostname;
+  let r;
+  try{r=await fetch(url,{...op,signal:AbortSignal.timeout(30000)})}
+  catch(e){throw new Error('Sem resposta de '+host+'. Tente de novo em um minuto.')}
+  if(!r.ok) throw new Error(host+' respondeu com erro '+r.status);
+  return r.json();
+}
+async function ruasPerto(q,lat,lon){
+  try{return await json('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:q})})}catch(e){}
+  let ultimo;
+  for(const d of [0.007,0.004,0.002]){
+    try{
+      const r=await json(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${[lon-d,lat-d,lon+d,lat+d].map(n=>n.toFixed(6))}`);
+      return {elements:r.elements.filter(e=>e.type==='way'&&e.tags&&e.tags.highway&&e.tags.name)};
+    }catch(e){ultimo=e}
+  }
+  throw ultimo;
+}
+const posicao=()=>new Promise((ok,erro)=>navigator.geolocation.getCurrentPosition(ok,erro,{enableHighAccuracy:true,timeout:20000}));
+
+$('buscar').onclick=async()=>{
+  const st=$('status'); $('buscar').disabled=true; $('resultado').hidden=true; ceps=new Map();
+  try{
+    st.textContent='Localizando você…';
+    const {latitude:lat,longitude:lon}=(await posicao()).coords;
+    const a=(await json(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=16&lat=${lat}&lon=${lon}`)).address||{};
+    const uf=(a['ISO3166-2-lvl4']||'').split('-')[1];
+    const cidade=a.city||a.town||a.municipality||a.village;
+    const bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';
+    if(a.country_code!=='br'||!uf||!cidade) throw new Error('Não identifiquei uma cidade brasileira nesse local.');
+    st.textContent='Procurando ruas perto de você…';
+    const q=`[out:json][timeout:25];way(around:1200,${lat},${lon})[highway][name];out tags;`;
+    const osm=await ruasPerto(q,lat,lon);
+    const ruas=[...new Set(osm.elements.map(e=>e.tags.name))];
+    let falhas=0;
+    for(let i=0;i<ruas.length;i++){
+      st.textContent=`Consultando CEPs: rua ${i+1} de ${ruas.length}…`;
+      const nome=ruas[i].replace(/^(rua|avenida|travessa|alameda|praça|estrada|rodovia|largo|viela)\s+/i,'');
+      if(nome.length<3) continue;
+      try{
+        const lista=await json(`https://viacep.com.br/ws/${uf}/${encodeURIComponent(cidade)}/${encodeURIComponent(nome)}/json/`);
+        for(const c of lista) if(norm(c.logradouro).includes(norm(nome))) ceps.set(c.cep,c);
+      }catch(e){falhas++}
+      await espera(250);
+    }
+    if(!ceps.size) throw new Error(`Nenhum CEP de rua encontrado em ${cidade}/${uf}. A cidade pode ter CEP único, ou o ViaCEP está fora do ar.`);
+    const bairros=[...new Set([...ceps.values()].map(c=>c.bairro).filter(Boolean))].sort((x,y)=>x.localeCompare(y));
+    $('bairro').replaceChildren(new Option('Todos os bairros próximos',''),...bairros.map(b=>new Option(b,b)));
+    $('bairro').value=bairros.find(b=>norm(b)===norm(bairro))||'';
+    $('filtro').value=''; $('resultado').hidden=false; mostrar();
+    st.textContent=`${bairro||'Sua região'}, ${cidade}/${uf}.`+($('bairro').value?'':' Escolha o bairro na lista.')+(falhas?` ${falhas} ruas não responderam.`:'');
+  }catch(e){
+    st.textContent=e.code===1?'Localização bloqueada. Libere nas permissões do navegador e tente de novo.':e.code?'Não consegui obter sua localização. Ligue o GPS e tente de novo.':e.message;
+  }
+  $('buscar').disabled=false;
+};
+
+function mostrar(){
+  const b=$('bairro').value, f=norm($('filtro').value);
+  visiveis=[...ceps.values()].filter(c=>(!b||c.bairro===b)&&norm(c.logradouro+' '+c.cep).includes(f))
+    .sort((x,y)=>x.logradouro.localeCompare(y.logradouro)||x.cep.localeCompare(y.cep));
+  $('lista').replaceChildren(...visiveis.map(c=>{
+    const li=document.createElement('li'), n=document.createElement('b'), t=document.createElement('span');
+    n.textContent=c.cep; t.textContent=[c.logradouro,c.complemento,b?'':c.bairro].filter(Boolean).join(', ');
+    li.append(n,t); return li;
+  }));
+  $('copiar').textContent=`Copiar lista (${visiveis.length})`;
+}
+$('bairro').onchange=$('filtro').oninput=mostrar;
+$('copiar').onclick=async()=>{
+  try{await navigator.clipboard.writeText(visiveis.map(c=>`${c.cep}\t${c.logradouro}\t${c.bairro}`).join('\n'));$('copiar').textContent='Lista copiada'}
+  catch(e){$('status').textContent='Não foi possível copiar neste navegador.'}
+};
+</script>
+</body>
+</html>
