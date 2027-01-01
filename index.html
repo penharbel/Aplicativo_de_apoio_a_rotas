@@ -28,13 +28,14 @@ ul{list-style:none;padding:0}
 </style>
 </head>
 <body>
-<header><h1>CEPs do bairro <small>v6</small></h1></header>
+<header><h1>CEPs do bairro <small>v7</small></h1></header>
 <main>
 <button id="buscar">Usar minha localização</button>
 <p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
 <div id="resultado" hidden>
 <select id="bairro" aria-label="Bairro"></select>
 <input id="filtro" placeholder="Filtrar por rua ou CEP" aria-label="Filtrar">
+<label style="display:flex;justify-content:space-between;align-items:center;padding:8px 0">Abrir Salesforce ao copiar<input type="checkbox" role="switch" id="sf" style="width:28px;height:28px;margin:0"></label>
 <p id="aviso" role="status"></p>
 <div id="mapa"></div>
 <ul id="lista"></ul>
@@ -130,8 +131,11 @@ async function copiar(cep){
     ok=document.execCommand('copy'); t.remove();
   }
   $('aviso').textContent=ok?'CEP '+cep+' copiado.':'Não foi possível copiar. Anote: '+cep;
+  if(ok&&$('sf').checked) location.href='salesforce1://';
   return ok;
 }
+try{$('sf').checked=localStorage.getItem('sf')==='1'}catch(e){}
+$('sf').onchange=()=>{try{localStorage.setItem('sf',$('sf').checked?'1':'0')}catch(e){}};
 function escolher(g){
   $('aviso').textContent=g.length>1?'Esta rua tem mais de um CEP. Confira a numeração e toque em Copiar no certo.':'';
   $('lista').replaceChildren(...g.map(c=>{
