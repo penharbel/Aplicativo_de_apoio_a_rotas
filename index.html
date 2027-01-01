@@ -28,7 +28,7 @@ ul{list-style:none;padding:0}
 </style>
 </head>
 <body>
-<header><h1>CEPs do bairro <small>v7</small></h1></header>
+<header><h1>CEPs do bairro <small>v8</small></h1></header>
 <main>
 <button id="buscar">Usar minha localização</button>
 <p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
@@ -131,7 +131,7 @@ async function copiar(cep){
     ok=document.execCommand('copy'); t.remove();
   }
   $('aviso').textContent=ok?'CEP '+cep+' copiado.':'Não foi possível copiar. Anote: '+cep;
-  if(ok&&$('sf').checked) location.href='salesforce1://';
+  if(ok&&$('sf').checked) location.href='salesforce1://sObject/Account/home';
   return ok;
 }
 try{$('sf').checked=localStorage.getItem('sf')==='1'}catch(e){}
