@@ -28,7 +28,7 @@ ul{list-style:none;padding:0}
 </style>
 </head>
 <body>
-<header><h1>CEPs do bairro <small>v5</small></h1></header>
+<header><h1>CEPs do bairro <small>v6</small></h1></header>
 <main>
 <button id="buscar">Usar minha localização</button>
 <p id="status" role="status">Toque no botão e permita o acesso à localização.</p>
@@ -45,7 +45,7 @@ ul{list-style:none;padding:0}
 const $=id=>document.getElementById(id);
 const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
-let ceps=new Map(), visiveis=[], mapa, camada, eu, marcas=new Map();
+let ceps=new Map(), visiveis=[], mapa, camada, eu, marcas=new Map(), voce, vigia;
 
 async function json(url,op){
   const host=new URL(url).hostname;
@@ -160,7 +160,10 @@ function desenhar(){
     }));
     marcas.set(k,L.circleMarker(g[0].ponto,{radius:9,color:'#00479b',fillColor:'#ffd200',fillOpacity:1}).bindPopup(texto).on('click',()=>escolher(g)).addTo(camada));
   }
-  L.circleMarker(eu,{radius:7,color:'#fff',fillColor:'#d32f2f',fillOpacity:1}).bindPopup('Você está aqui').addTo(camada);
+  voce=L.circleMarker(eu,{radius:7,color:'#fff',fillColor:'#d32f2f',fillOpacity:1}).bindPopup('Você está aqui').addTo(camada);
+  if(vigia===undefined) vigia=navigator.geolocation.watchPosition(
+    ({coords})=>{eu=[coords.latitude,coords.longitude];voce.setLatLng(eu)},
+    ()=>{},{enableHighAccuracy:true,maximumAge:5000});
   mapa.fitBounds([eu,...visiveis.map(c=>c.ponto)],{padding:[25,25],maxZoom:17});
 }
 $('bairro').onchange=$('filtro').oninput=mostrar;
