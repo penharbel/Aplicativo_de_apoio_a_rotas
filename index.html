@@ -35,7 +35,7 @@ ul{list-style:none;padding:0}
 <div id="resultado" hidden>
 <select id="bairro" aria-label="Bairro"></select>
 <input id="filtro" placeholder="Filtrar por rua ou CEP" aria-label="Filtrar">
-<button id="copiar">Copiar lista</button>
+<p id="aviso" role="status"></p>
 <div id="mapa"></div>
 <ul id="lista"></ul>
 </div>
@@ -77,6 +77,7 @@ $('buscar').onclick=async()=>{
     const a=(await json(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=16&lat=${lat}&lon=${lon}`)).address||{};
     const uf=(a['ISO3166-2-lvl4']||'').split('-')[1];
     const cidade=a.city||a.town||a.municipality||a.village;
+    const regiao=(a.postcode||'').slice(0,2);
     const bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';
     if(a.country_code!=='br'||!uf||!cidade) throw new Error('Não identifiquei uma cidade brasileira nesse local.');
     st.textContent='Procurando ruas perto de você…';
@@ -97,7 +98,7 @@ $('buscar').onclick=async()=>{
       if(nome.length<3) continue;
       try{
         const lista=await json(`https://viacep.com.br/ws/${uf}/${encodeURIComponent(cidade)}/${encodeURIComponent(nome)}/json/`);
-        for(const c of lista) if(norm(c.logradouro).includes(norm(nome))) ceps.set(c.cep,{...c,ponto:pontos.get(ruas[i])});
+        for(const c of lista) if(norm(c.logradouro)===norm(ruas[i]) && (!regiao||c.cep.startsWith(regiao))) ceps.set(c.cep,{...c,ponto:pontos.get(ruas[i])});
       }catch(e){falhas++}
       await espera(250);
     }
@@ -117,13 +118,22 @@ function mostrar(){
   const b=$('bairro').value, f=norm($('filtro').value);
   visiveis=[...ceps.values()].filter(c=>(!b||c.bairro===b)&&norm(c.logradouro+' '+c.cep).includes(f))
     .sort((x,y)=>x.logradouro.localeCompare(y.logradouro)||x.cep.localeCompare(y.cep));
-  $('lista').replaceChildren(...visiveis.map(c=>{
-    const li=document.createElement('li'), n=document.createElement('b'), t=document.createElement('span');
-    n.textContent=c.cep; t.textContent=[c.logradouro,c.complemento,b?'':c.bairro].filter(Boolean).join(', ');
-    li.append(n,t); li.onclick=()=>{const m=marcas.get(String(c.ponto));mapa.setView(c.ponto,18);m.openPopup();$('mapa').scrollIntoView({behavior:'smooth'})}; return li;
-  }));
-  $('copiar').textContent=`Copiar lista (${visiveis.length})`;
+  $('lista').replaceChildren();
+  $('aviso').textContent='Toque numa rua no mapa para ver e copiar o CEP.';
   desenhar();
+}
+async function copiar(cep){
+  try{await navigator.clipboard.writeText(cep);$('aviso').textContent='CEP '+cep+' copiado.'}
+  catch(e){$('aviso').textContent='Não foi possível copiar. Anote: '+cep}
+}
+function escolher(g){
+  $('aviso').textContent=g.length>1?'Esta rua tem mais de um CEP. Toque no certo para copiar.':'';
+  $('lista').replaceChildren(...g.map(c=>{
+    const li=document.createElement('li'), n=document.createElement('b'), t=document.createElement('span');
+    n.textContent=c.cep; t.textContent=[c.logradouro,c.complemento,c.bairro].filter(Boolean).join(', ');
+    li.append(n,t); li.onclick=()=>copiar(c.cep); return li;
+  }));
+  if(g.length===1) copiar(g[0].cep);
 }
 function desenhar(){
   if(!mapa){
@@ -137,16 +147,12 @@ function desenhar(){
   for(const [k,g] of grupos){
     const texto=document.createElement('div');
     texto.textContent=g.map(c=>`${c.cep} ${c.logradouro} ${c.complemento||''}`).join('\n');
-    marcas.set(k,L.circleMarker(g[0].ponto,{radius:9,color:'#00479b',fillColor:'#ffd200',fillOpacity:1}).bindPopup(texto).addTo(camada));
+    marcas.set(k,L.circleMarker(g[0].ponto,{radius:9,color:'#00479b',fillColor:'#ffd200',fillOpacity:1}).bindPopup(texto).on('click',()=>escolher(g)).addTo(camada));
   }
   L.circleMarker(eu,{radius:7,color:'#fff',fillColor:'#d32f2f',fillOpacity:1}).bindPopup('Você está aqui').addTo(camada);
   mapa.fitBounds([eu,...visiveis.map(c=>c.ponto)],{padding:[25,25],maxZoom:17});
 }
 $('bairro').onchange=$('filtro').oninput=mostrar;
-$('copiar').onclick=async()=>{
-  try{await navigator.clipboard.writeText(visiveis.map(c=>`${c.cep}\t${c.logradouro}\t${c.bairro}`).join('\n'));$('copiar').textContent='Lista copiada'}
-  catch(e){$('status').textContent='Não foi possível copiar neste navegador.'}
-};
 </script>
 </body>
 </html>
