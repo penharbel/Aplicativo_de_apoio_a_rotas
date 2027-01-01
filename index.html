@@ -7,7 +7,11 @@
 <link rel="apple-touch-icon" href="icone-192.png">
 <meta name="theme-color" content="#ffd200">
 <title>CEPs do bairro</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
+#mapa{height:60vh;border-radius:8px;margin-bottom:10px}
+#mapa .leaflet-popup-content{color:#13233f;white-space:pre-line;max-height:160px;overflow:auto}
 :root{color-scheme:light;--fundo:#eef2f7;--papel:#fff;--tinta:#13233f;--sub:#52617a;--azul:#00479b;--amarelo:#ffd200;--linha:#d3dbe8}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#0d1626;--papel:#17233a;--tinta:#eef3fb;--sub:#a6b4cc;--azul:#8db9ff;--linha:#2c3b57}}
 body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--fundo);color:var(--tinta)}
@@ -32,6 +36,7 @@ ul{list-style:none;padding:0}
 <select id="bairro" aria-label="Bairro"></select>
 <input id="filtro" placeholder="Filtrar por rua ou CEP" aria-label="Filtrar">
 <button id="copiar">Copiar lista</button>
+<div id="mapa"></div>
 <ul id="lista"></ul>
 </div>
 <p>Ruas do OpenStreetMap, CEPs do ViaCEP. A lista cobre ruas num raio de cerca de 1 km e pode não estar completa.</p>
@@ -40,7 +45,7 @@ ul{list-style:none;padding:0}
 const $=id=>document.getElementById(id);
 const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
-let ceps=new Map(), visiveis=[];
+let ceps=new Map(), visiveis=[], mapa, camada, eu, marcas=new Map();
 
 async function json(url,op){
   const host=new URL(url).hostname;
@@ -56,7 +61,8 @@ async function ruasPerto(q,lat,lon){
   for(const d of [0.007,0.004,0.002]){
     try{
       const r=await json(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${[lon-d,lat-d,lon+d,lat+d].map(n=>n.toFixed(6))}`);
-      return {elements:r.elements.filter(e=>e.type==='way'&&e.tags&&e.tags.highway&&e.tags.name)};
+      const nos=new Map(r.elements.filter(e=>e.type==='node').map(e=>[e.id,e]));
+      return {elements:r.elements.filter(e=>e.type==='way'&&e.tags&&e.tags.highway&&e.tags.name).map(e=>({...e,center:nos.get(e.nodes[e.nodes.length>>1])}))};
     }catch(e){ultimo=e}
   }
   throw ultimo;
@@ -74,9 +80,16 @@ $('buscar').onclick=async()=>{
     const bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';
     if(a.country_code!=='br'||!uf||!cidade) throw new Error('Não identifiquei uma cidade brasileira nesse local.');
     st.textContent='Procurando ruas perto de você…';
-    const q=`[out:json][timeout:25];way(around:1200,${lat},${lon})[highway][name];out tags;`;
+    const q=`[out:json][timeout:25];way(around:1200,${lat},${lon})[highway][name];out tags center;`;
     const osm=await ruasPerto(q,lat,lon);
-    const ruas=[...new Set(osm.elements.map(e=>e.tags.name))];
+    eu=[lat,lon];
+    const pontos=new Map(), dist=p=>(p[0]-lat)**2+(p[1]-lon)**2;
+    for(const e of osm.elements){
+      if(!e.center) continue;
+      const p=[e.center.lat,e.center.lon], atual=pontos.get(e.tags.name);
+      if(!atual||dist(p)<dist(atual)) pontos.set(e.tags.name,p);
+    }
+    const ruas=[...pontos.keys()];
     let falhas=0;
     for(let i=0;i<ruas.length;i++){
       st.textContent=`Consultando CEPs: rua ${i+1} de ${ruas.length}…`;
@@ -84,16 +97,16 @@ $('buscar').onclick=async()=>{
       if(nome.length<3) continue;
       try{
         const lista=await json(`https://viacep.com.br/ws/${uf}/${encodeURIComponent(cidade)}/${encodeURIComponent(nome)}/json/`);
-        for(const c of lista) if(norm(c.logradouro).includes(norm(nome))) ceps.set(c.cep,c);
+        for(const c of lista) if(norm(c.logradouro).includes(norm(nome))) ceps.set(c.cep,{...c,ponto:pontos.get(ruas[i])});
       }catch(e){falhas++}
       await espera(250);
     }
     if(!ceps.size) throw new Error(`Nenhum CEP de rua encontrado em ${cidade}/${uf}. A cidade pode ter CEP único, ou o ViaCEP está fora do ar.`);
     const bairros=[...new Set([...ceps.values()].map(c=>c.bairro).filter(Boolean))].sort((x,y)=>x.localeCompare(y));
     $('bairro').replaceChildren(new Option('Todos os bairros próximos',''),...bairros.map(b=>new Option(b,b)));
-    $('bairro').value=bairros.find(b=>norm(b)===norm(bairro))||'';
+    $('bairro').value='';
     $('filtro').value=''; $('resultado').hidden=false; mostrar();
-    st.textContent=`${bairro||'Sua região'}, ${cidade}/${uf}.`+($('bairro').value?'':' Escolha o bairro na lista.')+(falhas?` ${falhas} ruas não responderam.`:'');
+    st.textContent=`${bairro||'Sua região'}, ${cidade}/${uf}.`+` ${ceps.size} CEPs encontrados.`+(falhas?` ${falhas} ruas não responderam.`:'');
   }catch(e){
     st.textContent=e.code===1?'Localização bloqueada. Libere nas permissões do navegador e tente de novo.':e.code?'Não consegui obter sua localização. Ligue o GPS e tente de novo.':e.message;
   }
@@ -107,9 +120,27 @@ function mostrar(){
   $('lista').replaceChildren(...visiveis.map(c=>{
     const li=document.createElement('li'), n=document.createElement('b'), t=document.createElement('span');
     n.textContent=c.cep; t.textContent=[c.logradouro,c.complemento,b?'':c.bairro].filter(Boolean).join(', ');
-    li.append(n,t); return li;
+    li.append(n,t); li.onclick=()=>{const m=marcas.get(String(c.ponto));mapa.setView(c.ponto,18);m.openPopup();$('mapa').scrollIntoView({behavior:'smooth'})}; return li;
   }));
   $('copiar').textContent=`Copiar lista (${visiveis.length})`;
+  desenhar();
+}
+function desenhar(){
+  if(!mapa){
+    mapa=L.map('mapa');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(mapa);
+    camada=L.layerGroup().addTo(mapa);
+  }
+  mapa.invalidateSize(); camada.clearLayers(); marcas.clear();
+  const grupos=new Map();
+  for(const c of visiveis){const k=String(c.ponto);if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(c)}
+  for(const [k,g] of grupos){
+    const texto=document.createElement('div');
+    texto.textContent=g.map(c=>`${c.cep} ${c.logradouro} ${c.complemento||''}`).join('\n');
+    marcas.set(k,L.circleMarker(g[0].ponto,{radius:9,color:'#00479b',fillColor:'#ffd200',fillOpacity:1}).bindPopup(texto).addTo(camada));
+  }
+  L.circleMarker(eu,{radius:7,color:'#fff',fillColor:'#d32f2f',fillOpacity:1}).bindPopup('Você está aqui').addTo(camada);
+  mapa.fitBounds([eu,...visiveis.map(c=>c.ponto)],{padding:[25,25],maxZoom:17});
 }
 $('bairro').onchange=$('filtro').oninput=mostrar;
 $('copiar').onclick=async()=>{
